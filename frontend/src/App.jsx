@@ -100,7 +100,12 @@ export default function App() {
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const isPaymentStatusRoute = () => {
+    const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+    const hash = window.location.hash || '';
+    return cleanPath === '/payment-status' || hash === '#/payment-status' || hash.startsWith('#/payment-status?');
+  };
+  const showMaintenance = maintenanceActive && !isPaymentStatusRoute();
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
