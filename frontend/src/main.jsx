@@ -28,7 +28,10 @@ if (!BRANDING.siteLocked) {
   } else if (legacyPath === '/admin') {
     window.location.replace(`${window.location.origin}/#/admin`)
   }
-} else if (legacyPath === '/admin' || legacyPath === '/payment-status') {
+} else if (legacyPath === '/payment-status') {
+  const query = window.location.search || ''
+  window.location.replace(`${window.location.origin}/#/payment-status${query}`)
+} else if (legacyPath === '/admin') {
   window.location.replace(`${window.location.origin}/`)
 }
 
