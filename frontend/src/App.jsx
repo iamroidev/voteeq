@@ -33,6 +33,12 @@ const MOBILE_MENU_PAGES = [
   { id: 'guidelines', label: 'Nominee Guidelines' },
 ];
 
+function isPaymentStatusLocation() {
+  const cleanPath = window.location.pathname.replace(/\/$/, '');
+  const hashPath = (window.location.hash || '').split('?')[0];
+  return cleanPath === '/payment-status' || hashPath === '#/payment-status';
+}
+
 export default function App() {
   // Navigation & Page State
   const [categories, setCategories] = useState([]);
@@ -100,7 +106,8 @@ export default function App() {
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const paymentStatusDuringMaintenance = maintenanceActive && isPaymentStatusLocation();
+  const showMaintenance = maintenanceActive && !paymentStatusDuringMaintenance;
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -278,16 +285,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!showMaintenance) return undefined;
+    if (!maintenanceActive) return undefined;
 
     if (authNominee || authAdmin) {
       clearAllSessions();
-    } else {
+    } else if (!paymentStatusDuringMaintenance) {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (!isPaymentStatusLocation()) {
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -297,7 +306,7 @@ export default function App() {
       window.removeEventListener('hashchange', blockNavigation);
       window.removeEventListener('popstate', blockNavigation);
     };
-  }, [showMaintenance, authAdmin, authNominee]);
+  }, [maintenanceActive, paymentStatusDuringMaintenance, authAdmin, authNominee]);
 
   const changeAccent = (color) => {
     setAccent(color);
@@ -337,9 +346,11 @@ export default function App() {
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
-      if (showMaintenance) {
+      if (maintenanceActive) {
         setLoading(false);
-        resetPublicUrl();
+        if (!paymentStatusDuringMaintenance) {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -375,12 +386,12 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive, paymentStatusDuringMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
     const handleHashChange = () => {
-      if (showMaintenance) {
+      if (maintenanceActive && !isPaymentStatusLocation()) {
         resetPublicUrl();
         return;
       }
@@ -443,10 +454,10 @@ export default function App() {
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (maintenanceActive) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -577,7 +588,7 @@ export default function App() {
   };
 
   const handleOpenVoteModal = (nominee) => {
-    if (showMaintenance) {
+    if (maintenanceActive) {
       triggerToast('The site is under maintenance. Please try again later.');
       return;
     }
@@ -631,7 +642,7 @@ export default function App() {
   // Nominee Login Flow
   const handleNomineeLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setLoginError('The site is under maintenance. Please try again later.');
       return;
     }
@@ -675,7 +686,7 @@ export default function App() {
   // Admin Login Flow
   const handleAdminLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setAdminLoginError('The site is under maintenance. Admin access is unavailable.');
       return;
     }
@@ -797,6 +808,8 @@ export default function App() {
 
       {showMaintenance ? (
         <MaintenancePage />
+      ) : paymentStatusDuringMaintenance ? (
+        <PaymentStatusPage onBack={handleBackToPortal} onGoToVote={() => navigateToTab('vote')} onGoToTickets={() => navigateToTab('tickets')} />
       ) : (
       <>
 
