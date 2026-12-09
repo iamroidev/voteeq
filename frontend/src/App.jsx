@@ -99,9 +99,6 @@ export default function App() {
   const [wsTrigger, setWsTrigger] = useState(0);
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
-  const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
-
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
     if (window.location.hash || window.location.search) {
@@ -140,6 +137,15 @@ export default function App() {
     const [path, query = ''] = rawHash.substring(2).split('?');
     return { path, params: new URLSearchParams(query) };
   };
+
+  const isPaymentStatusRoute = () => {
+    const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+    return cleanPath === '/payment-status' || parseHashRoute().path === 'payment-status';
+  };
+
+  const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
+  const paymentStatusRouteActive = isPaymentStatusRoute();
+  const showMaintenance = maintenanceActive && !paymentStatusRouteActive;
 
   const buildPublicHash = (path, params = {}) => {
     const search = new URLSearchParams(params);
@@ -278,16 +284,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!showMaintenance) return undefined;
+    if (!maintenanceActive) return undefined;
 
     if (authNominee || authAdmin) {
       clearAllSessions();
-    } else {
+    } else if (showMaintenance) {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (!isPaymentStatusRoute()) {
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -297,7 +305,7 @@ export default function App() {
       window.removeEventListener('hashchange', blockNavigation);
       window.removeEventListener('popstate', blockNavigation);
     };
-  }, [showMaintenance, authAdmin, authNominee]);
+  }, [maintenanceActive, showMaintenance, authAdmin, authNominee]);
 
   const changeAccent = (color) => {
     setAccent(color);
@@ -343,11 +351,15 @@ export default function App() {
         return;
       }
 
-      loadData();
+      if (maintenanceActive) {
+        setLoading(false);
+      } else {
+        loadData();
+      }
 
       // Intercept direct navigation to /admin or /admin/
       const cleanPath = window.location.pathname.replace(/\/$/, '');
-      if (cleanPath === '/admin') {
+      if (!maintenanceActive && cleanPath === '/admin') {
         if (!authAdmin) {
           setAdminLoginMode(true);
         }
@@ -360,7 +372,7 @@ export default function App() {
     }, 0);
 
     const pollIfVisible = () => {
-      if (showMaintenance) return;
+      if (maintenanceActive) return;
       if (!document.hidden && !authAdmin && !authNominee) {
         loadData();
       }
@@ -375,28 +387,29 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive, showMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
     const handleHashChange = () => {
-      if (showMaintenance) {
+      const { path, params } = parseHashRoute();
+      if (maintenanceActive && path !== 'payment-status') {
+        setCurrentPage(null);
         resetPublicUrl();
         return;
       }
 
-      if (authAdmin) {
+      if (!maintenanceActive && authAdmin) {
         setCurrentPage(null);
         syncDashboardHash('admin');
         return;
       }
-      if (authNominee?.nominee?.code && authNominee?.token) {
+      if (!maintenanceActive && authNominee?.nominee?.code && authNominee?.token) {
         setCurrentPage(null);
         syncDashboardHash('nominee');
         return;
       }
 
-      const { path, params } = parseHashRoute();
       const eventId = params.get('eventId');
       if (eventId) {
         setActiveEventId(eventId);
@@ -443,10 +456,10 @@ export default function App() {
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (maintenanceActive) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -515,7 +528,7 @@ export default function App() {
         socket.close();
       }
     };
-  }, []);
+  }, [maintenanceActive]);
 
   // Toast notifier helper
   const triggerToast = (msg) => {
