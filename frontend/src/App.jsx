@@ -102,6 +102,13 @@ export default function App() {
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
   const showMaintenance = maintenanceActive;
 
+  const isPaymentStatusUrl = () => {
+    const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+    return cleanPath === '/payment-status' || (window.location.hash || '').startsWith('#/payment-status');
+  };
+
+  const showPaymentStatusDuringMaintenance = showMaintenance && isPaymentStatusUrl();
+
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
     if (window.location.hash || window.location.search) {
@@ -280,14 +287,18 @@ export default function App() {
   useEffect(() => {
     if (!showMaintenance) return undefined;
 
+    const preservePaymentStatus = isPaymentStatusUrl();
+
     if (authNominee || authAdmin) {
       clearAllSessions();
-    } else {
+    } else if (!preservePaymentStatus) {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (!isPaymentStatusUrl()) {
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -339,7 +350,9 @@ export default function App() {
     const timeoutId = setTimeout(() => {
       if (showMaintenance) {
         setLoading(false);
-        resetPublicUrl();
+        if (!isPaymentStatusUrl()) {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -381,6 +394,10 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       if (showMaintenance) {
+        if (isPaymentStatusUrl()) {
+          setCurrentPage('payment-status');
+          return;
+        }
         resetPublicUrl();
         return;
       }
@@ -796,7 +813,11 @@ export default function App() {
       <div className="ambient-glow-2" />
 
       {showMaintenance ? (
-        <MaintenancePage />
+        showPaymentStatusDuringMaintenance ? (
+          <PaymentStatusPage onBack={handleBackToPortal} onGoToVote={() => navigateToTab('vote')} onGoToTickets={() => navigateToTab('tickets')} />
+        ) : (
+          <MaintenancePage />
+        )
       ) : (
       <>
 
