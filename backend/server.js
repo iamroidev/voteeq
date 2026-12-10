@@ -41,6 +41,8 @@ const { validateGhanaPhone, getMomoProvider } = require('./phone');
 const { createRushPayPayment, createRushPayWidgetSession, verifyRushPayWebhook, verifyRushPayTransaction } = require('./rushpay');
 const { initializePaystackTransaction, verifyPaystackTransaction, verifyPaystackWebhook, chargeMobileMoney } = require('./paystack');
 const { sendSMS } = require('./sms');
+const { isMaintenanceExemptRequest } = require('./maintenance');
+const { buildRushPayStatusFields } = require('./payment-status');
 
 const { generateShareCardImage, resolveShareOgImage } = require('./share-card');
 const { calculatePaystackCheckout } = require('./paystack-fees');
@@ -320,12 +322,6 @@ app.use(bodyParser.json({
 })); // support large canvas uploads
 app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
 
-function isMaintenanceExemptPath(path) {
-  if (path === '/health') return true;
-  if (path === '/api/site-status') return true;
-  return false;
-}
-
 function sendMaintenanceResponse(res) {
   return res.status(503).json({
     error: SITE_MAINTENANCE_MESSAGE,
@@ -334,7 +330,7 @@ function sendMaintenanceResponse(res) {
 }
 
 app.use((req, res, next) => {
-  if (!SITE_MAINTENANCE || isMaintenanceExemptPath(req.path)) {
+  if (!SITE_MAINTENANCE || isMaintenanceExemptRequest(req)) {
     return next();
   }
   return sendMaintenanceResponse(res);
@@ -721,7 +717,7 @@ app.post('/api/tickets/purchase', rateLimiter(5 * 60 * 1000, 25), async (req, re
         const rushpayData = await createRushPayPayment({
           amount: totalPrice,
           description: `Tickets for ${event.title} (${qty} x ticket)`,
-          callbackUrl: `${frontendBase}/#/payment-status?token=${statusToken}`,
+          callbackUrl: `${frontendBase}/#/payment-status`,
           metadata: {
             type: 'ticket',
             event_id,
@@ -753,9 +749,8 @@ app.post('/api/tickets/purchase', rateLimiter(5 * 60 * 1000, 25), async (req, re
         });
 
         return res.json({
-          paymentReference,
+          ...buildRushPayStatusFields(paymentReference),
           widgetSessionToken,
-          statusToken,
           isMock: false,
           pricing: ticketPricing,
         });
@@ -1568,7 +1563,7 @@ app.post('/api/payment/initialize', rateLimiter(1 * 60 * 1000, 10), async (req, 
         const rushpayData = await createRushPayPayment({
           amount: pricing.totalDue,
           description: `Votes for ${nominee.name} (${parsedVoteCount} votes)`,
-          callbackUrl: `${frontendBase}/#/payment-status?token=${statusToken}`,
+          callbackUrl: `${frontendBase}/#/payment-status`,
           metadata: {
             type: 'vote',
             nomineeId,
@@ -1600,9 +1595,8 @@ app.post('/api/payment/initialize', rateLimiter(1 * 60 * 1000, 10), async (req, 
         ]);
 
         return res.json({
-          paymentReference,
+          ...buildRushPayStatusFields(paymentReference),
           widgetSessionToken,
-          statusToken,
           isMock: false,
           pricing,
           amount: pricing.totalDue,
@@ -1899,7 +1893,7 @@ app.post('/api/nominees/apply', rateLimiter(15 * 60 * 1000, 5), async (req, res)
         const rushpayData = await createRushPayPayment({
           amount: formFee,
           description: `Nominee Application: ${name}`,
-          callbackUrl: `${frontendBase}/#/payment-status?token=${statusToken}`,
+          callbackUrl: `${frontendBase}/#/payment-status`,
           metadata: {
             type: 'nominee_form',
             name,
@@ -1931,9 +1925,8 @@ app.post('/api/nominees/apply', rateLimiter(15 * 60 * 1000, 5), async (req, res)
         ]);
 
         return res.json({
-          paymentReference,
+          ...buildRushPayStatusFields(paymentReference),
           widgetSessionToken,
-          statusToken,
           isMock: false,
         });
       } catch (rushpayErr) {
