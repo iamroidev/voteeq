@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { API_BASE_URL } from '../config';
 
-export default function RushPayWidgetModal({ paymentReference, widgetSessionToken, onClose, statusToken }) {
+export default function RushPayWidgetModal({ paymentReference, widgetSessionToken, onClose, statusToken, callbackUrl: providedCallbackUrl }) {
   useEffect(() => {
     const initWidget = () => {
       if (window.RushPayV2) {
         try {
-          const callbackUrl = `${window.location.origin}/#/payment-status?reference=${paymentReference}&token=${statusToken}`;
+          const callbackUrl = providedCallbackUrl || `${window.location.origin}/#/payment-status?reference=${paymentReference}&token=${statusToken}`;
           window.RushPayV2.init({
             containerId: "rushpay-embedded-widget",
             paymentReference: paymentReference,
@@ -41,7 +41,7 @@ export default function RushPayWidgetModal({ paymentReference, widgetSessionToke
     } else {
       initWidget();
     }
-  }, [paymentReference, widgetSessionToken, statusToken, onClose]);
+  }, [paymentReference, widgetSessionToken, statusToken, providedCallbackUrl, onClose]);
 
   return (
     <div className="luxury-drawer-overlay" onClick={(e) => { if (e.target.className === 'luxury-drawer-overlay') onClose(); }} role="dialog" aria-modal="true" style={{ zIndex: 9999 }}>

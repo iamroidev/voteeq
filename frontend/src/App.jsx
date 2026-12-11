@@ -27,6 +27,13 @@ import { COLOR_THEMES, applyAccentTheme, getStoredAccent } from './utils/theme';
 
 const VOTE_GRID_PAGE_SIZE = 12;
 
+function isPaymentStatusLocation() {
+  const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+  if (cleanPath === '/payment-status') return true;
+  const hash = window.location.hash || '';
+  return hash === '#/payment-status' || hash.startsWith('#/payment-status?');
+}
+
 const MOBILE_MENU_PAGES = [
   { id: 'about', label: 'About' },
   { id: 'help', label: 'Help & Support' },
@@ -98,9 +105,11 @@ export default function App() {
   // WebSocket updates state trigger
   const [wsTrigger, setWsTrigger] = useState(0);
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
+  const [paymentStatusRoute, setPaymentStatusRoute] = useState(() => isPaymentStatusLocation());
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const allowPaymentStatusDuringMaintenance = maintenanceActive && paymentStatusRoute;
+  const showMaintenance = maintenanceActive && !allowPaymentStatusDuringMaintenance;
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -257,6 +266,20 @@ export default function App() {
   }, [showMaintenance]);
 
   useEffect(() => {
+    const syncPaymentStatusRoute = () => {
+      setPaymentStatusRoute(isPaymentStatusLocation());
+    };
+
+    syncPaymentStatusRoute();
+    window.addEventListener('hashchange', syncPaymentStatusRoute);
+    window.addEventListener('popstate', syncPaymentStatusRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncPaymentStatusRoute);
+      window.removeEventListener('popstate', syncPaymentStatusRoute);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
 
     fetch(`${API_BASE_URL}/api/site-status`)
@@ -278,15 +301,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!showMaintenance) return undefined;
+    if (!maintenanceActive) return undefined;
 
     if (authNominee || authAdmin) {
       clearAllSessions();
+    } else if (allowPaymentStatusDuringMaintenance) {
+      setCurrentPage('payment-status');
     } else {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
+      if (isPaymentStatusLocation()) {
+        setPaymentStatusRoute(true);
+        setCurrentPage('payment-status');
+        return;
+      }
       resetPublicUrl();
     };
 
@@ -297,7 +327,7 @@ export default function App() {
       window.removeEventListener('hashchange', blockNavigation);
       window.removeEventListener('popstate', blockNavigation);
     };
-  }, [showMaintenance, authAdmin, authNominee]);
+  }, [maintenanceActive, allowPaymentStatusDuringMaintenance, authAdmin, authNominee]);
 
   const changeAccent = (color) => {
     setAccent(color);
@@ -337,9 +367,13 @@ export default function App() {
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
-      if (showMaintenance) {
+      if (maintenanceActive) {
         setLoading(false);
-        resetPublicUrl();
+        if (allowPaymentStatusDuringMaintenance) {
+          setCurrentPage('payment-status');
+        } else {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -360,7 +394,7 @@ export default function App() {
     }, 0);
 
     const pollIfVisible = () => {
-      if (showMaintenance) return;
+      if (maintenanceActive) return;
       if (!document.hidden && !authAdmin && !authNominee) {
         loadData();
       }
@@ -375,12 +409,20 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive, allowPaymentStatusDuringMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
     const handleHashChange = () => {
-      if (showMaintenance) {
+      if (maintenanceActive) {
+        if (isPaymentStatusLocation()) {
+          setCurrentPage('payment-status');
+          setLoginMode(false);
+          setRegisterMode(false);
+          setAdminLoginMode(false);
+          setMobileMenuOpen(false);
+          return;
+        }
         resetPublicUrl();
         return;
       }
@@ -443,10 +485,10 @@ export default function App() {
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (maintenanceActive) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -515,7 +557,7 @@ export default function App() {
         socket.close();
       }
     };
-  }, []);
+  }, [maintenanceActive]);
 
   // Toast notifier helper
   const triggerToast = (msg) => {
@@ -577,7 +619,7 @@ export default function App() {
   };
 
   const handleOpenVoteModal = (nominee) => {
-    if (showMaintenance) {
+    if (maintenanceActive) {
       triggerToast('The site is under maintenance. Please try again later.');
       return;
     }
@@ -631,7 +673,7 @@ export default function App() {
   // Nominee Login Flow
   const handleNomineeLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setLoginError('The site is under maintenance. Please try again later.');
       return;
     }
@@ -675,7 +717,7 @@ export default function App() {
   // Admin Login Flow
   const handleAdminLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setAdminLoginError('The site is under maintenance. Admin access is unavailable.');
       return;
     }
@@ -801,7 +843,7 @@ export default function App() {
       <>
 
       {/* Main Luxury Navigation Bar — hidden while modals/drawers are open */}
-      {!isOverlayOpen && (
+      {!isOverlayOpen && !maintenanceActive && (
       <nav className="luxury-nav">
         <a href={`#/${BRANDING.defaultTab}`} onClick={(e) => { e.preventDefault(); navigateToTab(BRANDING.defaultTab); }} className="luxury-logo">
           {BRANDING.platformName.toUpperCase()}
@@ -1350,7 +1392,7 @@ export default function App() {
       {/* ---------------------------------------------------- */}
 
       {/* Nominee Login Modal */}
-      {!showMaintenance && loginMode && (
+      {!maintenanceActive && loginMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1416,7 +1458,7 @@ export default function App() {
       )}
 
       {/* Nominee Registration / PIN Activation Modal */}
-      {!showMaintenance && registerMode && (
+      {!maintenanceActive && registerMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1522,7 +1564,7 @@ export default function App() {
       )}
 
       {/* Admin Login Modal */}
-      {!showMaintenance && adminLoginMode && (
+      {!maintenanceActive && adminLoginMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1586,7 +1628,7 @@ export default function App() {
       )}
 
       {/* Mobile Control Center Drawer overlay */}
-      {!showMaintenance && mobileMenuOpen && (
+      {!maintenanceActive && mobileMenuOpen && (
         <div className="control-center-overlay" onClick={() => setMobileMenuOpen(false)} role="dialog" aria-modal="true">
           <div className="control-center-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="control-center-header">
@@ -1730,7 +1772,7 @@ export default function App() {
       )}
 
       {/* Web Vote Modal Checkout */}
-      {!showMaintenance && activeVoteNominee && (
+      {!maintenanceActive && activeVoteNominee && (
         <VoteModal
           nominee={activeVoteNominee}
           onClose={() => setActiveVoteNominee(null)}
@@ -1740,7 +1782,7 @@ export default function App() {
       )}
 
       {/* Secure Payment Checkout Screen */}
-      {!showMaintenance && checkoutData && (
+      {!maintenanceActive && checkoutData && (
         <MockPaystack
           checkoutData={checkoutData}
           onComplete={handlePaymentSuccess}
@@ -1749,11 +1791,12 @@ export default function App() {
       )}
 
       {/* RushPay Embedded Payment Widget */}
-      {!showMaintenance && rushPayData && (
+      {!maintenanceActive && rushPayData && (
         <RushPayWidgetModal
           paymentReference={rushPayData.paymentReference}
           widgetSessionToken={rushPayData.widgetSessionToken}
           statusToken={rushPayData.statusToken}
+          callbackUrl={rushPayData.callbackUrl}
           onClose={() => setRushPayData(null)}
         />
       )}
