@@ -33,6 +33,11 @@ const MOBILE_MENU_PAGES = [
   { id: 'guidelines', label: 'Nominee Guidelines' },
 ];
 
+function isPaymentStatusLocation() {
+  const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+  return cleanPath === '/payment-status' || (window.location.hash || '').startsWith('#/payment-status');
+}
+
 export default function App() {
   // Navigation & Page State
   const [categories, setCategories] = useState([]);
@@ -101,6 +106,7 @@ export default function App() {
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
   const showMaintenance = maintenanceActive;
+  const showMaintenancePage = showMaintenance && !isPaymentStatusLocation();
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -282,12 +288,22 @@ export default function App() {
 
     if (authNominee || authAdmin) {
       clearAllSessions();
+    }
+
+    if (isPaymentStatusLocation()) {
+      setCurrentPage('payment-status');
     } else {
+      setCurrentPage(null);
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (isPaymentStatusLocation()) {
+        setCurrentPage('payment-status');
+      } else {
+        setCurrentPage(null);
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -339,7 +355,12 @@ export default function App() {
     const timeoutId = setTimeout(() => {
       if (showMaintenance) {
         setLoading(false);
-        resetPublicUrl();
+        if (isPaymentStatusLocation()) {
+          setCurrentPage('payment-status');
+        } else {
+          setCurrentPage(null);
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -381,6 +402,11 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       if (showMaintenance) {
+        if (isPaymentStatusLocation()) {
+          setCurrentPage('payment-status');
+          return;
+        }
+        setCurrentPage(null);
         resetPublicUrl();
         return;
       }
@@ -795,7 +821,7 @@ export default function App() {
       <div className="ambient-glow-1" />
       <div className="ambient-glow-2" />
 
-      {showMaintenance ? (
+      {showMaintenancePage ? (
         <MaintenancePage />
       ) : (
       <>
