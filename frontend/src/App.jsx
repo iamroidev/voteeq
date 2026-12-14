@@ -24,6 +24,7 @@ import { BRANDING, formatEventDate, formatEventMeta, getNomineeShareUrl, display
 import { readStoredAuth } from './utils/storage';
 import { nomineePhotoSrc } from './utils/photoUrl';
 import { COLOR_THEMES, applyAccentTheme, getStoredAccent } from './utils/theme';
+import { buildPaymentStatusHash, isPaymentStatusHash, isPaymentStatusPath } from './utils/paymentStatusRoute';
 
 const VOTE_GRID_PAGE_SIZE = 12;
 
@@ -88,7 +89,9 @@ export default function App() {
   const [activeEventId, setActiveEventId] = useState(undefined);
 
   // Footer page navigation state
-  const [currentPage, setCurrentPage] = useState(null);
+  const [currentPage, setCurrentPage] = useState(() => (
+    isPaymentStatusHash() || isPaymentStatusPath() ? 'payment-status' : null
+  ));
   const [previousTab, setPreviousTab] = useState('vote');
 
   // Accent Color Theme state (Sophisticated antique gold default)
@@ -101,8 +104,11 @@ export default function App() {
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
   const showMaintenance = maintenanceActive;
+  const showPaymentStatusDuringMaintenance = showMaintenance && currentPage === 'payment-status';
+  const isCurrentPaymentStatusRoute = () => isPaymentStatusHash() || isPaymentStatusPath();
 
   const resetPublicUrl = () => {
+    if (isCurrentPaymentStatusRoute()) return;
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
     if (window.location.hash || window.location.search) {
       window.history.replaceState({}, document.title, cleanPath === '/' ? '/' : cleanPath);
@@ -282,11 +288,20 @@ export default function App() {
 
     if (authNominee || authAdmin) {
       clearAllSessions();
+      if (isCurrentPaymentStatusRoute()) {
+        setCurrentPage('payment-status');
+      }
+    } else if (isCurrentPaymentStatusRoute()) {
+      setCurrentPage('payment-status');
     } else {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
+      if (isCurrentPaymentStatusRoute()) {
+        setCurrentPage('payment-status');
+        return;
+      }
       resetPublicUrl();
     };
 
@@ -339,7 +354,14 @@ export default function App() {
     const timeoutId = setTimeout(() => {
       if (showMaintenance) {
         setLoading(false);
-        resetPublicUrl();
+        if (isPaymentStatusPath()) {
+          window.history.replaceState({}, document.title, `/${buildPaymentStatusHash()}`);
+          setCurrentPage('payment-status');
+        } else if (isPaymentStatusHash()) {
+          setCurrentPage('payment-status');
+        } else {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -381,6 +403,10 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       if (showMaintenance) {
+        if (isCurrentPaymentStatusRoute()) {
+          setCurrentPage('payment-status');
+          return;
+        }
         resetPublicUrl();
         return;
       }
@@ -795,13 +821,13 @@ export default function App() {
       <div className="ambient-glow-1" />
       <div className="ambient-glow-2" />
 
-      {showMaintenance ? (
+      {showMaintenance && !showPaymentStatusDuringMaintenance ? (
         <MaintenancePage />
       ) : (
       <>
 
       {/* Main Luxury Navigation Bar — hidden while modals/drawers are open */}
-      {!isOverlayOpen && (
+      {!showPaymentStatusDuringMaintenance && !isOverlayOpen && (
       <nav className="luxury-nav">
         <a href={`#/${BRANDING.defaultTab}`} onClick={(e) => { e.preventDefault(); navigateToTab(BRANDING.defaultTab); }} className="luxury-logo">
           {BRANDING.platformName.toUpperCase()}
@@ -927,7 +953,7 @@ export default function App() {
       </nav>
       )}
 
-      <div style={{ paddingTop: isOverlayOpen ? '2rem' : '8.5rem' }}>
+      <div style={{ paddingTop: showPaymentStatusDuringMaintenance || isOverlayOpen ? '2rem' : '8.5rem' }}>
         {/* FOOTER PAGES */}
         {currentPage && !authAdmin && !authNominee && (
         <>
@@ -1247,7 +1273,7 @@ export default function App() {
       </div>
 
       {/* Editorial Luxury Footer */}
-      {!authAdmin && !authNominee && (
+      {!showPaymentStatusDuringMaintenance && !authAdmin && !authNominee && (
         <footer style={{
           marginTop: '8rem',
           paddingTop: '4rem',
