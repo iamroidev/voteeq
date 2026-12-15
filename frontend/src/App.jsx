@@ -99,8 +99,18 @@ export default function App() {
   const [wsTrigger, setWsTrigger] = useState(0);
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
+  const getCurrentRoutePath = () => {
+    const rawHash = window.location.hash || '';
+    if (rawHash.startsWith('#/')) {
+      return rawHash.substring(2).split('?')[0];
+    }
+    return window.location.pathname.replace(/^\/+|\/+$/g, '') || BRANDING.defaultTab;
+  };
+
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const isPaymentStatusRoute = getCurrentRoutePath() === 'payment-status';
+  const paymentStatusDuringMaintenance = maintenanceActive && isPaymentStatusRoute;
+  const showMaintenance = maintenanceActive && !isPaymentStatusRoute;
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -342,6 +352,15 @@ export default function App() {
         resetPublicUrl();
         return;
       }
+      if (paymentStatusDuringMaintenance) {
+        setLoading(false);
+        if (window.location.pathname.replace(/\/$/, '') === '/payment-status') {
+          const query = window.location.search;
+          window.location.hash = `#/payment-status${query}`;
+          window.history.replaceState({}, document.title, '/');
+        }
+        return;
+      }
 
       loadData();
 
@@ -360,7 +379,7 @@ export default function App() {
     }, 0);
 
     const pollIfVisible = () => {
-      if (showMaintenance) return;
+      if (showMaintenance || paymentStatusDuringMaintenance) return;
       if (!document.hidden && !authAdmin && !authNominee) {
         loadData();
       }
@@ -375,7 +394,7 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, showMaintenance, paymentStatusDuringMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
@@ -446,7 +465,7 @@ export default function App() {
   }, [authAdmin, authNominee, showMaintenance]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (showMaintenance || paymentStatusDuringMaintenance) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -515,7 +534,7 @@ export default function App() {
         socket.close();
       }
     };
-  }, []);
+  }, [showMaintenance, paymentStatusDuringMaintenance]);
 
   // Toast notifier helper
   const triggerToast = (msg) => {
