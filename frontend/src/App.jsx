@@ -33,6 +33,16 @@ const MOBILE_MENU_PAGES = [
   { id: 'guidelines', label: 'Nominee Guidelines' },
 ];
 
+function isPaymentStatusLocation() {
+  const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
+  if (cleanPath === '/payment-status') return true;
+
+  const rawHash = window.location.hash || '';
+  if (!rawHash.startsWith('#/')) return false;
+  const [path] = rawHash.substring(2).split('?');
+  return path === 'payment-status';
+}
+
 export default function App() {
   // Navigation & Page State
   const [categories, setCategories] = useState([]);
@@ -100,7 +110,8 @@ export default function App() {
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const paymentStatusDuringMaintenance = maintenanceActive && isPaymentStatusLocation();
+  const showMaintenance = maintenanceActive && !paymentStatusDuringMaintenance;
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -337,9 +348,16 @@ export default function App() {
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
-      if (showMaintenance) {
+      if (maintenanceActive) {
         setLoading(false);
-        resetPublicUrl();
+        const cleanPath = window.location.pathname.replace(/\/$/, '');
+        if (cleanPath === '/payment-status') {
+          const query = window.location.search;
+          window.location.hash = `#/payment-status${query}`;
+          window.history.replaceState({}, document.title, '/');
+        } else if (!paymentStatusDuringMaintenance) {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -360,7 +378,7 @@ export default function App() {
     }, 0);
 
     const pollIfVisible = () => {
-      if (showMaintenance) return;
+      if (maintenanceActive) return;
       if (!document.hidden && !authAdmin && !authNominee) {
         loadData();
       }
@@ -375,7 +393,7 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, showMaintenance, maintenanceActive, paymentStatusDuringMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
@@ -446,7 +464,7 @@ export default function App() {
   }, [authAdmin, authNominee, showMaintenance]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (maintenanceActive) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -515,7 +533,7 @@ export default function App() {
         socket.close();
       }
     };
-  }, []);
+  }, [maintenanceActive]);
 
   // Toast notifier helper
   const triggerToast = (msg) => {
@@ -577,7 +595,7 @@ export default function App() {
   };
 
   const handleOpenVoteModal = (nominee) => {
-    if (showMaintenance) {
+    if (maintenanceActive) {
       triggerToast('The site is under maintenance. Please try again later.');
       return;
     }
@@ -631,7 +649,7 @@ export default function App() {
   // Nominee Login Flow
   const handleNomineeLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setLoginError('The site is under maintenance. Please try again later.');
       return;
     }
@@ -675,7 +693,7 @@ export default function App() {
   // Admin Login Flow
   const handleAdminLogin = async (e) => {
     e.preventDefault();
-    if (showMaintenance) {
+    if (maintenanceActive) {
       setAdminLoginError('The site is under maintenance. Admin access is unavailable.');
       return;
     }
@@ -712,6 +730,10 @@ export default function App() {
   // Nominee PIN Registration Flow
   const handleNomineeRegister = async (e) => {
     e.preventDefault();
+    if (maintenanceActive) {
+      setRegisterError('The site is under maintenance. Please try again later.');
+      return;
+    }
     setRegisterError('');
     setRegisterSuccess('');
     try {
@@ -801,7 +823,7 @@ export default function App() {
       <>
 
       {/* Main Luxury Navigation Bar — hidden while modals/drawers are open */}
-      {!isOverlayOpen && (
+      {!paymentStatusDuringMaintenance && !isOverlayOpen && (
       <nav className="luxury-nav">
         <a href={`#/${BRANDING.defaultTab}`} onClick={(e) => { e.preventDefault(); navigateToTab(BRANDING.defaultTab); }} className="luxury-logo">
           {BRANDING.platformName.toUpperCase()}
@@ -927,7 +949,7 @@ export default function App() {
       </nav>
       )}
 
-      <div style={{ paddingTop: isOverlayOpen ? '2rem' : '8.5rem' }}>
+      <div style={{ paddingTop: paymentStatusDuringMaintenance || isOverlayOpen ? '2rem' : '8.5rem' }}>
         {/* FOOTER PAGES */}
         {currentPage && !authAdmin && !authNominee && (
         <>
@@ -1247,7 +1269,7 @@ export default function App() {
       </div>
 
       {/* Editorial Luxury Footer */}
-      {!authAdmin && !authNominee && (
+      {!paymentStatusDuringMaintenance && !authAdmin && !authNominee && (
         <footer style={{
           marginTop: '8rem',
           paddingTop: '4rem',
@@ -1350,7 +1372,7 @@ export default function App() {
       {/* ---------------------------------------------------- */}
 
       {/* Nominee Login Modal */}
-      {!showMaintenance && loginMode && (
+      {!maintenanceActive && loginMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1416,7 +1438,7 @@ export default function App() {
       )}
 
       {/* Nominee Registration / PIN Activation Modal */}
-      {!showMaintenance && registerMode && (
+      {!maintenanceActive && registerMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1522,7 +1544,7 @@ export default function App() {
       )}
 
       {/* Admin Login Modal */}
-      {!showMaintenance && adminLoginMode && (
+      {!maintenanceActive && adminLoginMode && (
         <div className="luxury-modal-overlay" role="dialog" aria-modal="true">
           <div className="luxury-modal" style={{ maxWidth: '420px' }}>
             <div className="luxury-modal-header">
@@ -1586,7 +1608,7 @@ export default function App() {
       )}
 
       {/* Mobile Control Center Drawer overlay */}
-      {!showMaintenance && mobileMenuOpen && (
+      {!maintenanceActive && mobileMenuOpen && (
         <div className="control-center-overlay" onClick={() => setMobileMenuOpen(false)} role="dialog" aria-modal="true">
           <div className="control-center-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="control-center-header">
@@ -1730,7 +1752,7 @@ export default function App() {
       )}
 
       {/* Web Vote Modal Checkout */}
-      {!showMaintenance && activeVoteNominee && (
+      {!maintenanceActive && activeVoteNominee && (
         <VoteModal
           nominee={activeVoteNominee}
           onClose={() => setActiveVoteNominee(null)}
@@ -1740,7 +1762,7 @@ export default function App() {
       )}
 
       {/* Secure Payment Checkout Screen */}
-      {!showMaintenance && checkoutData && (
+      {!maintenanceActive && checkoutData && (
         <MockPaystack
           checkoutData={checkoutData}
           onComplete={handlePaymentSuccess}
@@ -1749,7 +1771,7 @@ export default function App() {
       )}
 
       {/* RushPay Embedded Payment Widget */}
-      {!showMaintenance && rushPayData && (
+      {!maintenanceActive && rushPayData && (
         <RushPayWidgetModal
           paymentReference={rushPayData.paymentReference}
           widgetSessionToken={rushPayData.widgetSessionToken}
