@@ -4,6 +4,7 @@
  */
 
 const inFlightByReference = new Map();
+const { hasTicketCompletionCapacity } = require('./ticket-capacity');
 
 function dedupeByReference(reference, fn) {
   const key = String(reference);
@@ -63,6 +64,7 @@ async function completeVotePaymentTx(db, reference) {
 
 /**
  * Complete a ticket payment exactly once.
+ * Returns sold_out if a delayed confirmation no longer has event capacity.
  */
 async function completeTicketPayment(db, reference) {
   return dedupeByReference(reference, () => completeTicketPaymentTx(db, reference));
@@ -73,6 +75,13 @@ async function completeTicketPaymentTx(db, reference) {
     const ticket = await tx.get('SELECT * FROM tickets WHERE payment_reference = ?', [reference]);
     if (!ticket) {
       return { outcome: 'not_found' };
+    }
+
+    if (ticket.payment_status === 'pending') {
+      const hasCapacity = await hasTicketCompletionCapacity(tx, ticket.event_id, ticket.quantity);
+      if (!hasCapacity) {
+        return { outcome: 'sold_out', ticket };
+      }
     }
 
     const updated = await tx.run(

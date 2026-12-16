@@ -113,6 +113,20 @@ describe('completeTicketPayment', () => {
     const event = await ctx.db.get('SELECT tickets_sold FROM events WHERE id = 1');
     assert.equal(event.tickets_sold, 2);
   });
+
+  it('does not mark a ticket paid when event capacity is already exhausted', async () => {
+    await destroyTestDb(ctx);
+    ctx = await createTestDb();
+    await seedTicketFixture(ctx.db, { totalTickets: 2, ticketsSold: 2, quantity: 1 });
+
+    const result = await completeTicketPayment(ctx.db, 'tix_test_ref_001');
+
+    assert.equal(result.outcome, 'sold_out');
+    const ticket = await ctx.db.get('SELECT payment_status FROM tickets WHERE payment_reference = ?', ['tix_test_ref_001']);
+    assert.equal(ticket.payment_status, 'pending');
+    const event = await ctx.db.get('SELECT tickets_sold FROM events WHERE id = 1');
+    assert.equal(event.tickets_sold, 2);
+  });
 });
 
 describe('completeRegistrationPayment', () => {

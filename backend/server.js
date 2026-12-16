@@ -44,6 +44,9 @@ const { sendSMS } = require('./sms');
 
 const { generateShareCardImage, resolveShareOgImage } = require('./share-card');
 const { calculatePaystackCheckout } = require('./paystack-fees');
+const { isMaintenanceExemptRequest } = require('./maintenance');
+const { rushPayCheckoutResponse } = require('./payment-status');
+const { expireStaleTicketReservations, assertTicketCapacity } = require('./ticket-capacity');
 const LEADERBOARD_LOCKED = true;
 const ELECTIONS_PAUSED = true;
 const {
@@ -320,12 +323,6 @@ app.use(bodyParser.json({
 })); // support large canvas uploads
 app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
 
-function isMaintenanceExemptPath(path) {
-  if (path === '/health') return true;
-  if (path === '/api/site-status') return true;
-  return false;
-}
-
 function sendMaintenanceResponse(res) {
   return res.status(503).json({
     error: SITE_MAINTENANCE_MESSAGE,
@@ -334,7 +331,7 @@ function sendMaintenanceResponse(res) {
 }
 
 app.use((req, res, next) => {
-  if (!SITE_MAINTENANCE || isMaintenanceExemptPath(req.path)) {
+  if (!SITE_MAINTENANCE || isMaintenanceExemptRequest(req.method, req.path)) {
     return next();
   }
   return sendMaintenanceResponse(res);
@@ -739,26 +736,18 @@ app.post('/api/tickets/purchase', rateLimiter(5 * 60 * 1000, 25), async (req, re
 
         // 3. Save pending ticket using RushPay reference
         await db.transaction(async (tx) => {
-          const capacity = await tx.get(
-            'SELECT tickets_sold, total_tickets FROM events WHERE id = ?',
-            [event_id]
-          );
-          if (!capacity || capacity.tickets_sold + qty > capacity.total_tickets) {
-            throw new Error('SOLD_OUT');
-          }
+          await assertTicketCapacity(tx, event_id, qty);
           await tx.run(`
             INSERT INTO tickets (event_id, ticket_code, buyer_name, buyer_email, buyer_phone, quantity, price_paid, payment_reference, payment_status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
           `, [event_id, ticketCode, buyer_name, normalizedBuyerEmail, phoneCheck.normalized, qty, totalPrice, paymentReference]);
         });
 
-        return res.json({
+        return res.json(rushPayCheckoutResponse({
           paymentReference,
           widgetSessionToken,
-          statusToken,
-          isMock: false,
           pricing: ticketPricing,
-        });
+        }));
       } catch (rushpayErr) {
         console.error('RushPay ticket init error:', rushpayErr);
         return res.status(400).json({ error: rushpayErr.message || 'RushPay initialization failed' });
@@ -766,13 +755,7 @@ app.post('/api/tickets/purchase', rateLimiter(5 * 60 * 1000, 25), async (req, re
     } else {
       // Mock payment details
       await db.transaction(async (tx) => {
-        const capacity = await tx.get(
-          'SELECT tickets_sold, total_tickets FROM events WHERE id = ?',
-          [event_id]
-        );
-        if (!capacity || capacity.tickets_sold + qty > capacity.total_tickets) {
-          throw new Error('SOLD_OUT');
-        }
+        await assertTicketCapacity(tx, event_id, qty);
         await tx.run(`
           INSERT INTO tickets (event_id, ticket_code, buyer_name, buyer_email, buyer_phone, quantity, price_paid, payment_reference, payment_status)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
@@ -858,14 +841,9 @@ async function logAdminAction(adminUsername, action, details) {
 
 async function cleanupStaleTickets(db) {
   try {
-    const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    const result = await db.run(`
-      DELETE FROM tickets 
-      WHERE payment_status = 'pending' 
-        AND created_at < ?
-    `, [thirtyMinsAgo]);
+    const result = await expireStaleTicketReservations(db);
     if (result.changes > 0) {
-      console.log(`Cleaned up ${result.changes} stale pending ticket(s)`);
+      console.log(`Expired ${result.changes} stale pending ticket reservation(s)`);
     }
   } catch (err) {
     console.error('Failed to cleanup stale pending tickets:', err);
@@ -1599,16 +1577,14 @@ app.post('/api/payment/initialize', rateLimiter(1 * 60 * 1000, 10), async (req, 
           pricing.totalDue,
         ]);
 
-        return res.json({
+        return res.json(rushPayCheckoutResponse({
           paymentReference,
           widgetSessionToken,
-          statusToken,
-          isMock: false,
           pricing,
           amount: pricing.totalDue,
           votes: parsedVoteCount,
           nominee: nominee.name,
-        });
+        }));
       } catch (rushpayErr) {
         console.error('RushPay vote init error:', rushpayErr);
         return res.status(400).json({ error: rushpayErr.message || 'RushPay initialization failed' });
@@ -1930,12 +1906,10 @@ app.post('/api/nominees/apply', rateLimiter(15 * 60 * 1000, 5), async (req, res)
           formFee
         ]);
 
-        return res.json({
+        return res.json(rushPayCheckoutResponse({
           paymentReference,
           widgetSessionToken,
-          statusToken,
-          isMock: false,
-        });
+        }));
       } catch (rushpayErr) {
         console.error('RushPay form init error:', rushpayErr);
         return res.status(400).json({ error: rushpayErr.message || 'Form purchase failed to initialize' });
