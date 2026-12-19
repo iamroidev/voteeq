@@ -24,6 +24,7 @@ import { BRANDING, formatEventDate, formatEventMeta, getNomineeShareUrl, display
 import { readStoredAuth } from './utils/storage';
 import { nomineePhotoSrc } from './utils/photoUrl';
 import { COLOR_THEMES, applyAccentTheme, getStoredAccent } from './utils/theme';
+import { isPaymentStatusRoute } from './paymentStatusRoute';
 
 const VOTE_GRID_PAGE_SIZE = 12;
 
@@ -99,8 +100,10 @@ export default function App() {
   const [wsTrigger, setWsTrigger] = useState(0);
   const [remoteMaintenance, setRemoteMaintenance] = useState(null);
 
+  const paymentStatusRouteActive = isPaymentStatusRoute();
   const maintenanceActive = BRANDING.siteLocked || remoteMaintenance === true;
-  const showMaintenance = maintenanceActive;
+  const allowPaymentStatusDuringMaintenance = maintenanceActive && paymentStatusRouteActive;
+  const showMaintenance = maintenanceActive && !allowPaymentStatusDuringMaintenance;
 
   const resetPublicUrl = () => {
     const cleanPath = window.location.pathname.replace(/\/$/, '') || '/';
@@ -278,16 +281,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!showMaintenance) return undefined;
+    if (!maintenanceActive) return undefined;
 
     if (authNominee || authAdmin) {
       clearAllSessions();
-    } else {
+    } else if (!allowPaymentStatusDuringMaintenance) {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (!isPaymentStatusRoute()) {
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -297,7 +302,7 @@ export default function App() {
       window.removeEventListener('hashchange', blockNavigation);
       window.removeEventListener('popstate', blockNavigation);
     };
-  }, [showMaintenance, authAdmin, authNominee]);
+  }, [maintenanceActive, allowPaymentStatusDuringMaintenance, authAdmin, authNominee]);
 
   const changeAccent = (color) => {
     setAccent(color);
@@ -337,9 +342,11 @@ export default function App() {
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
-      if (showMaintenance) {
+      if (maintenanceActive) {
         setLoading(false);
-        resetPublicUrl();
+        if (!allowPaymentStatusDuringMaintenance) {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -360,7 +367,7 @@ export default function App() {
     }, 0);
 
     const pollIfVisible = () => {
-      if (showMaintenance) return;
+      if (maintenanceActive) return;
       if (!document.hidden && !authAdmin && !authNominee) {
         loadData();
       }
@@ -375,13 +382,18 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive, allowPaymentStatusDuringMaintenance]);
 
   // Sync state with URL Hash for proper routing/navigation
   useEffect(() => {
     const handleHashChange = () => {
-      if (showMaintenance) {
-        resetPublicUrl();
+      if (maintenanceActive) {
+        if (isPaymentStatusRoute()) {
+          setCurrentPage('payment-status');
+        } else {
+          setCurrentPage(null);
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -443,10 +455,10 @@ export default function App() {
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
     };
-  }, [authAdmin, authNominee, showMaintenance]);
+  }, [authAdmin, authNominee, maintenanceActive, allowPaymentStatusDuringMaintenance]);
 
   useEffect(() => {
-    if (showMaintenance) return undefined;
+    if (maintenanceActive) return undefined;
 
     let socket = null;
     let reconnectTimeout = null;
@@ -795,8 +807,18 @@ export default function App() {
       <div className="ambient-glow-1" />
       <div className="ambient-glow-2" />
 
-      {showMaintenance ? (
-        <MaintenancePage />
+      {maintenanceActive ? (
+        allowPaymentStatusDuringMaintenance ? (
+          <div style={{ paddingTop: '2rem' }}>
+            <PaymentStatusPage
+              onBack={handleBackToPortal}
+              onGoToVote={() => navigateToTab('vote')}
+              onGoToTickets={() => navigateToTab('tickets')}
+            />
+          </div>
+        ) : (
+          <MaintenancePage />
+        )
       ) : (
       <>
 
