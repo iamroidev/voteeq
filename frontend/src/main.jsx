@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { BRANDING } from './branding'
+import { normalizePaymentStatusLocation } from './paymentStatusRoute'
 
 // Handle Vite's dynamic import preload failures (due to new deployment/modified asset hashes)
 window.addEventListener('vite:preloadError', (event) => {
@@ -21,14 +22,13 @@ window.addEventListener('error', (event) => {
 
 // Paystack and other external redirects land on path URLs — map to hash routes before React boots
 const legacyPath = window.location.pathname.replace(/\/$/, '')
-if (!BRANDING.siteLocked) {
-  if (legacyPath === '/payment-status') {
-    const query = window.location.search || ''
-    window.location.replace(`${window.location.origin}/#/payment-status${query}`)
-  } else if (legacyPath === '/admin') {
+if (legacyPath === '/payment-status') {
+  normalizePaymentStatusLocation()
+} else if (!BRANDING.siteLocked) {
+  if (legacyPath === '/admin') {
     window.location.replace(`${window.location.origin}/#/admin`)
   }
-} else if (legacyPath === '/admin' || legacyPath === '/payment-status') {
+} else if (legacyPath === '/admin') {
   window.location.replace(`${window.location.origin}/`)
 }
 

@@ -21,6 +21,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import MaintenancePage from './pages/MaintenancePage';
 import { API_BASE_URL, WS_BASE_URL } from './config';
 import { BRANDING, formatEventDate, formatEventMeta, getNomineeShareUrl, displayEventTitle } from './branding';
+import { isPaymentStatusLocation, normalizePaymentStatusLocation } from './paymentStatusRoute';
 import { readStoredAuth } from './utils/storage';
 import { nomineePhotoSrc } from './utils/photoUrl';
 import { COLOR_THEMES, applyAccentTheme, getStoredAccent } from './utils/theme';
@@ -280,14 +281,20 @@ export default function App() {
   useEffect(() => {
     if (!showMaintenance) return undefined;
 
+    if (isPaymentStatusLocation()) {
+      normalizePaymentStatusLocation();
+    }
+
     if (authNominee || authAdmin) {
       clearAllSessions();
-    } else {
+    } else if (!isPaymentStatusLocation()) {
       resetPublicUrl();
     }
 
     const blockNavigation = () => {
-      resetPublicUrl();
+      if (!isPaymentStatusLocation()) {
+        resetPublicUrl();
+      }
     };
 
     window.addEventListener('hashchange', blockNavigation);
@@ -339,7 +346,11 @@ export default function App() {
     const timeoutId = setTimeout(() => {
       if (showMaintenance) {
         setLoading(false);
-        resetPublicUrl();
+        if (isPaymentStatusLocation()) {
+          normalizePaymentStatusLocation();
+        } else {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -381,7 +392,11 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       if (showMaintenance) {
-        resetPublicUrl();
+        if (isPaymentStatusLocation()) {
+          setCurrentPage('payment-status');
+        } else {
+          resetPublicUrl();
+        }
         return;
       }
 
@@ -795,7 +810,9 @@ export default function App() {
       <div className="ambient-glow-1" />
       <div className="ambient-glow-2" />
 
-      {showMaintenance ? (
+      {showMaintenance && isPaymentStatusLocation() ? (
+        <PaymentStatusPage onBack={handleBackToPortal} onGoToVote={() => navigateToTab('vote')} onGoToTickets={() => navigateToTab('tickets')} />
+      ) : showMaintenance ? (
         <MaintenancePage />
       ) : (
       <>
